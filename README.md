@@ -52,7 +52,7 @@ Avoid installing both the Workshop and manual copies at the same time; duplicate
 
 Install and enable the Mod before starting the run whose statistics you want to track. It cannot reconstruct activations that happened before it was loaded, and old run-history entries created without the Mod have no Stat The Relics snapshot.
 
-Run-history views display the last compatible saved snapshot. Relic Collection and other compendium-style views intentionally do not show run-specific stats.
+Run-history relic tooltips display the saved snapshot for the selected run, including when browsing with Run History Plus. Relic Collection and other compendium-style views intentionally do not show run-specific stats.
 
 Stat snapshots include the Mod version and game build. After an update, older snapshots remain readable under an archived-stats header without applying the current relic implementation. Stored card and relic references are resolved using the current game language; new counters or renamed fields are not inferred retroactively.
 
@@ -60,12 +60,13 @@ Stat snapshots include the Mod version and game build. After an update, older sn
 
 | Game version | Mod version | Support status |
 | --- | --- | --- |
-| `v0.113.1` | `1.0.10` | Current target; build, relic coverage and Harmony mounting checks passed. |
+| `v0.114.0` | `1.0.11` | Build, Harmony loading, and isolated combat and Run History checks passed. |
+| `v0.113.1` | `1.0.10` | Build, relic coverage, and Harmony loading passed for this release. |
 | `v0.110.1` | `1.0.8` | Supported by the previous release; not retested in this update. |
 | `v0.107.1` | `1.0.8` | Supported by the previous release; not retested in this update. |
 | Other game versions | — | Not verified; compatibility is not guaranteed. |
 
-Mod `1.0.10` requires game `v0.113.1` and does not support `v0.107.1` or `v0.110.1`. Its manifest declares `min_game_version: 0.113.1`; this is a lower bound for the loader, not a promise that every newer game build works. Full in-game combat, merchant UI and save/load testing has not been performed for this release.
+Mod `1.0.11` declares a minimum game version of `v0.113.1`. The targeted regression checks for this release used `v0.114.0` in an isolated Godot environment.
 
 Existing patch alternatives and optional hooks handle specific API differences. They do not make this DLL backward-compatible with games that lack its referenced relic types. Use the matching Mod release in the table rather than lowering the manifest's minimum version.
 

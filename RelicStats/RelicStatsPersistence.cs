@@ -8,7 +8,7 @@ using MegaCrit.Sts2.Core.Saves;
 namespace StatTheRelics.RelicStats {
     // Handles saving/loading relic counter snapshots alongside run saves and run history files.
     internal static class RelicStatsPersistence {
-        class SnapshotEnvelope {
+        internal sealed class SnapshotEnvelope {
             public string ModVersion { get; set; } = string.Empty;
             public string GameVersion { get; set; } = string.Empty;
             public string GameBuild { get; set; } = string.Empty;
@@ -25,10 +25,7 @@ namespace StatTheRelics.RelicStats {
         static readonly string currentGameBuild = GetCurrentGameBuild();
 
         static SnapshotEnvelope? pendingRunSnapshot; // staged after load, applied when run initializes
-        static SnapshotEnvelope? pendingHistorySnapshot; // staged after history load, shown in UI
-        static SnapshotEnvelope? suspendedRunSnapshot; // active run snapshot saved while viewing history
         static SnapshotEnvelope? activeRunMetadata; // preserves the provenance of an archived current-run snapshot
-        static volatile bool historyViewActive;
 
         public static void SaveSnapshot(string basePath, object? saveStore = null) {
             try {
@@ -63,99 +60,16 @@ namespace StatTheRelics.RelicStats {
         }
 
         public static void ApplyStagedRunSnapshot() {
-            if (pendingRunSnapshot == null) return;
-            ApplySnapshot(pendingRunSnapshot, historyMode: false);
+            if (pendingRunSnapshot is not { } env) return;
             pendingRunSnapshot = null;
+            RelicTracker.LoadRunSnapshot(env);
+            activeRunMetadata = env.RawDisplay ? env : null;
         }
 
-        public static void StageHistorySnapshot(string basePath, object? saveStore = null) {
-            EnterHistoryView("load-history");
+        internal static SnapshotEnvelope? LoadHistorySnapshot(string basePath, ISaveStore? saveStore) =>
+            LoadEnvelope(basePath, "history", saveStore);
 
-            pendingHistorySnapshot = LoadEnvelope(basePath, "history", saveStore);
-            if (pendingHistorySnapshot == null) {
-                pendingHistorySnapshot = new SnapshotEnvelope {
-                    ModVersion = currentModVersion,
-                    Note = "Stats unavailable for this run",
-                    StatsUnavailable = true
-                };
-            }
-            ApplySnapshot(pendingHistorySnapshot, historyMode: true);
-            pendingHistorySnapshot = null;
-        }
-
-        public static void ClearSuspendedRunSnapshot(string reason = "reset") {
-            if (suspendedRunSnapshot != null) {
-                suspendedRunSnapshot = null;
-            }
-            activeRunMetadata = null;
-            historyViewActive = false;
-        }
-
-        // Used when we know the history UI is being closed even if no restoration occurs (e.g., no suspended snapshot).
-        public static void ForceExitHistoryView(string reason = "force-exit") {
-            historyViewActive = false;
-        }
-
-        // Called when the history UI opens even if no history file is loaded (e.g., cached list).
-        public static void EnterHistoryView(string reason = "ui-open") {
-            try {
-                if (historyViewActive) {
-                    return;
-                }
-                if (RelicTracker.IsRunActive && suspendedRunSnapshot == null) {
-                    suspendedRunSnapshot = new SnapshotEnvelope {
-                        ModVersion = activeRunMetadata?.ModVersion ?? currentModVersion,
-                        GameVersion = activeRunMetadata?.GameVersion ?? currentGameVersion,
-                        GameBuild = activeRunMetadata?.GameBuild ?? currentGameBuild,
-                        Counters = RelicTracker.ExportSnapshot(),
-                        TextStats = RelicTracker.ExportTextSnapshot(),
-                        Note = RelicTracker.CurrentBannerNote,
-                        StatsUnavailable = RelicTracker.CurrentStatsUnavailable,
-                        RawDisplay = RelicTracker.RawDisplayMode
-                    };
-                }
-                historyViewActive = true;
-            } catch { }
-        }
-
-        // Restore the suspended run snapshot (if any) after leaving history screens.
-        public static void RestoreSuspendedRunSnapshotIfAny() {
-            try {
-                // Do not override a staged run load.
-                if (pendingRunSnapshot != null) return;
-
-                if (suspendedRunSnapshot != null) {
-                    // dataByType remains the live run store while historyDataByType is displayed.
-                    // Preserve any multiplayer updates made while history was open instead of
-                    // replacing them with the frozen snapshot captured on entry.
-                    RelicTracker.ResumeLiveModePreservingData(
-                        suspendedRunSnapshot.Note,
-                        suspendedRunSnapshot.StatsUnavailable,
-                        suspendedRunSnapshot.RawDisplay
-                    );
-                    activeRunMetadata = suspendedRunSnapshot.RawDisplay ? suspendedRunSnapshot : null;
-                    suspendedRunSnapshot = null;
-                    historyViewActive = false;
-                }
-            } catch { }
-        }
-
-        public static bool HistoryViewActive => historyViewActive;
-
-        static void ApplySnapshot(SnapshotEnvelope? env, bool historyMode) {
-            var counters = env?.Counters ?? new Dictionary<string, Dictionary<string, int>>();
-            var textStats = env?.TextStats ?? new Dictionary<string, Dictionary<string, string>>();
-            var note = env?.Note ?? string.Empty;
-            RelicTracker.LoadSnapshot(
-                counters,
-                textStats,
-                note,
-                historyMode,
-                env?.StatsUnavailable == true,
-                env?.RawDisplay == true
-            );
-            if (!historyMode) activeRunMetadata = env?.RawDisplay == true ? env : null;
-        }
+        internal static void ClearRunMetadata() => activeRunMetadata = null;
 
         static SnapshotEnvelope? LoadEnvelope(string basePath, string label, object? saveStore = null) {
             try {

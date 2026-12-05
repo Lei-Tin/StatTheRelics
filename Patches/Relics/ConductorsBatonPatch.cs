@@ -24,8 +24,8 @@ namespace StatTheRelics.Patches.Relics {
 
         static void Prefix(IEnumerable<DamageTargetData> targetData, decimal amount, ValueProp props, Creature dealer,
             CardModel cardSource, CardPlay cardPlay, ModifyDamageHookType modifyDamageHookType,
-            out Dictionary<ConductorsBaton, int> __state) {
-            __state = new();
+            out Dictionary<ConductorsBaton, int>? __state) {
+            __state = null;
             try {
                 if (targetData == null || dealer?.IsDead == true || !props.IsPoweredAttack() || (modifyDamageHookType & ModifyDamageHookType.Multiplicative) == 0) return;
                 foreach (var data in targetData) {
@@ -41,7 +41,7 @@ namespace StatTheRelics.Patches.Relics {
                             cardSource, cardPlay, modifyDamageHookType, CardPreviewMode.None, out _);
                         // Damage reduction happens before Wuppy redirects it or player block absorbs it.
                         var mitigated = Math.Max(0, (int)original - (int)reduced);
-                        if (mitigated > 0) __state[relic] = mitigated;
+                        if (mitigated > 0) (__state ??= new())[relic] = mitigated;
                     } finally {
                         IgnoreReduction = false;
                         Calculating = false;
@@ -50,17 +50,16 @@ namespace StatTheRelics.Patches.Relics {
             } catch { }
         }
 
-        static void Postfix(Task<IEnumerable<DamageResult>> __result, Dictionary<ConductorsBaton, int>? __state) {
-            if (__result == null || __state == null || __state.Count == 0) return;
-            __result.ContinueWith(task => {
-                try {
-                    if (task.Status != TaskStatus.RanToCompletion) return;
-                    foreach (var pair in __state) {
-                        if (task.Result.Any(result => result.OriginalTarget == pair.Key.Owner.Creature))
-                            RelicTracker.AddAmount(pair.Key, "Damage Mitigated", pair.Value);
-                    }
-                } catch { }
-            }, TaskContinuationOptions.ExecuteSynchronously);
+        static void Postfix(Task<IEnumerable<DamageResult>>? __result, Dictionary<ConductorsBaton, int>? __state) {
+            // Harmony can run the postfix after another mod skipped our prefix.
+            if (__state is not { Count: > 0 }) return;
+
+            CombatTaskObserver.OnSuccess(__result, results => {
+                foreach (var pair in __state) {
+                    if (results.Any(result => result?.OriginalTarget == pair.Key.Owner.Creature))
+                        RelicTracker.AddAmount(pair.Key, "Damage Mitigated", pair.Value);
+                }
+            });
         }
     }
 

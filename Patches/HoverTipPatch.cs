@@ -13,7 +13,10 @@ public class HoverTipPatch {
         try {
             if (__instance?.Owner == null) return;
 
-            var extra = RelicTracker.FormatTooltipAppend(__instance);
+            var screen = RunHistoryRelicTooltipPatch.CurrentScreen;
+            var extra = screen == null
+                ? RelicTracker.FormatTooltipAppend(__instance)
+                : RelicTracker.FormatHistoryTooltipAppend(__instance, RelicStatsSavePatches.GetHistorySnapshot(screen));
             if (string.IsNullOrEmpty(extra)) return;
 
             var current = __result.Description ?? string.Empty;

@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
+using System.Runtime.CompilerServices;
 using HarmonyLib;
+using MegaCrit.Sts2.Core.Nodes.Screens.RunHistoryScreen;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -11,6 +14,8 @@ using StatTheRelics.RelicStats;
 namespace StatTheRelics.Patches {
     // Targeted save/load hooks to persist relic stats alongside run saves and run history files.
     internal static class RelicStatsSavePatches {
+        static readonly ConditionalWeakTable<RunHistory, Lazy<RelicStatsPersistence.SnapshotEnvelope?>> historySnapshots = new();
+
         public static void Apply(Harmony harmony) {
             PatchSaveRun(harmony);
             PatchLoadRun(harmony);
@@ -94,12 +99,29 @@ namespace StatTheRelics.Patches {
 
         static void AfterLoadHistory(RunHistorySaveManager __instance, string fileName, ReadSaveResult<RunHistory> __result) {
             try {
-                var historyPath = GetProperty<string?>(__instance, "HistoryPath");
-                if (string.IsNullOrEmpty(historyPath)) return;
-
-                var basePath = Path.Combine(historyPath, fileName ?? string.Empty);
-                RelicStatsPersistence.StageHistorySnapshot(basePath, GetField<object>(__instance, "_saveStore"));
+                if (!__result.Success || __result.SaveData is not { } history) return;
+                historySnapshots.TryAdd(history, CreateHistorySnapshot(__instance, fileName));
             } catch { }
+        }
+
+        internal static RelicStatsPersistence.SnapshotEnvelope? GetHistorySnapshot(NRunHistory screen) {
+            var history = RunHistoryRelicTooltipPatch.SelectedRun(screen);
+            if (history == null) return null;
+
+            return historySnapshots.GetValue(history, run => {
+                // Run History Plus can deserialize a history file without calling LoadHistory.
+                // Use the same file name as RunHistorySaveManager.SaveHistory.
+                var manager = GetField<RunHistorySaveManager>(SaveManager.Instance, "_runHistorySaveManager");
+                var fileName = run.StartTime.ToString(CultureInfo.InvariantCulture) + ".run";
+                return CreateHistorySnapshot(manager, fileName);
+            }).Value;
+        }
+
+        static Lazy<RelicStatsPersistence.SnapshotEnvelope?> CreateHistorySnapshot(RunHistorySaveManager? manager, string fileName) {
+            var directory = manager == null ? null : GetProperty<string>(manager, "HistoryPath");
+            var path = string.IsNullOrEmpty(directory) ? null : Path.Combine(directory, fileName);
+            var store = manager == null ? null : GetField<ISaveStore>(manager, "_saveStore");
+            return new(() => path == null ? null : RelicStatsPersistence.LoadHistorySnapshot(path, store));
         }
 
         static void AfterLoadAllRunHistoryNames(List<string> __result) {

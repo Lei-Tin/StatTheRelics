@@ -4,9 +4,7 @@ using System.Collections.Concurrent;
 using System.Linq;
 using System.Reflection;
 using System.Text;
-using System.Diagnostics;
 using HarmonyLib;
-using System.Threading.Tasks;
 using System.Threading;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models;
@@ -20,13 +18,13 @@ public static class RelicTracker {
     }
 
     static ConcurrentDictionary<string, RelicData> dataByType = new();
-    static ConcurrentDictionary<string, RelicData> historyDataByType = new();
     static volatile bool runActive;
-    static volatile bool historyMode;
     static int runSessionId;
     static string bannerNote = string.Empty;
-    static string tooltipOverrideNote = string.Empty;
     static volatile bool rawDisplayMode;
+    static bool statsUnavailable;
+    static readonly IReadOnlyDictionary<string, int> emptyCounters = new Dictionary<string, int>();
+    static readonly IReadOnlyDictionary<string, string> emptyTextStats = new Dictionary<string, string>();
 
     public static RelicData? GetOrCreate(object? relic) {
         return GetOrCreate(relic, null);
@@ -69,7 +67,6 @@ public static class RelicTracker {
 
     public static void AddAmount(object relic, string key, int amount) {
         try {
-            MaybeRestoreLiveAfterHistory();
             if (relic == null) return;
             if (IsRelicGone(relic)) return;
             if (amount == 0) return;
@@ -97,7 +94,6 @@ public static class RelicTracker {
 
     public static void SetText(object relic, string key, string value) {
         try {
-            MaybeRestoreLiveAfterHistory();
             if (relic == null) return;
             if (IsRelicGone(relic)) return;
             if (string.IsNullOrWhiteSpace(key)) return;
@@ -150,77 +146,73 @@ public static class RelicTracker {
 
     public static void StartNewRunSession(string reason = "start") {
         dataByType = new ConcurrentDictionary<string, RelicData>();
-        historyDataByType = new ConcurrentDictionary<string, RelicData>();
         Interlocked.Increment(ref runSessionId);
         runActive = true;
-        historyMode = false;
         bannerNote = string.Empty;
-        tooltipOverrideNote = string.Empty;
         rawDisplayMode = false;
-        RelicStatsPersistence.ClearSuspendedRunSnapshot("new run session");
+        statsUnavailable = false;
+        RelicStatsPersistence.ClearRunMetadata();
     }
 
     public static void MarkOutOfRun(string reason = "inactive") {
         runActive = false;
-        historyMode = false;
         bannerNote = string.Empty;
-        tooltipOverrideNote = string.Empty;
         rawDisplayMode = false;
-        RelicStatsPersistence.ClearSuspendedRunSnapshot("mark out of run");
+        statsUnavailable = false;
+        RelicStatsPersistence.ClearRunMetadata();
     }
 
     public static bool IsRunActive => runActive;
 
     public static string FormatTooltipAppend(object? relic) {
         try {
-            // If the history UI is active but historyMode somehow isn't set, force history mode with the current history data to avoid showing live stats.
-            if (RelicStatsPersistence.HistoryViewActive && !historyMode) {
-                historyMode = true;
-                runActive = false;
-            }
-
-            // If we left history view, try to restore live snapshot on first tooltip usage outside history stack.
-            if (historyMode && !RelicStatsPersistence.HistoryViewActive && !IsHistoryStack()) {
-                RelicStatsPersistence.RestoreSuspendedRunSnapshotIfAny();
-                // Fallback: if still in historyMode with no suspended snapshot, drop back to live mode to avoid showing history data.
-                if (historyMode && !RelicStatsPersistence.HistoryViewActive) {
-                    historyMode = false;
-                    runActive = true;
-                }
-            }
-
-            if (!runActive && !historyMode) return string.Empty;
+            if (!runActive || statsUnavailable) return string.Empty;
             var typeKey = GetTypeKey(relic);
             if (typeKey == null) return string.Empty;
-            // A missing history sidecar means this run was never tracked by the mod.
-            // Leave those relic tooltips untouched instead of showing an error-like placeholder.
-            if (!string.IsNullOrWhiteSpace(tooltipOverrideNote)) return string.Empty;
 
-            RelicData? d;
-            if (historyMode) {
-                TryGetDataForRelic(historyDataByType, relic, typeKey, out d);
-            } else {
-                d = GetOrCreate(relic);
-            }
-
-            var def = RelicStatsRegistry.GetDefinition(typeKey);
-            var counters = d?.Counters ?? new ConcurrentDictionary<string, int>();
-            var storedTextStats = d?.TextStats ?? new ConcurrentDictionary<string, string>();
-            if (rawDisplayMode) return FormatWithHeader(FormatRawStoredData(counters, storedTextStats, bannerNote));
-            var textStats = FormatStoredTextStats(storedTextStats);
-
-            if (RelicStatsRegistry.IsImplementationChanged(typeKey)) {
-                var fallbackBody = FormatImplementationChanged(counters, historyMode, historyMode ? bannerNote : string.Empty);
-                return FormatWithHeader(Localization.TranslateTooltip(fallbackBody));
-            }
-
-            var body = def != null
-                ? def.Format(counters, textStats, historyMode, historyMode ? bannerNote : string.Empty)
-                : BaseRelicStats.FormatDefault(RelicStatsRegistry.DefaultCounters, counters, historyMode, historyMode ? bannerNote : string.Empty);
-
-            var bodyText = Localization.TranslateTooltip((body ?? string.Empty).TrimEnd());
-            return FormatWithHeader(bodyText);
+            var data = GetOrCreate(relic);
+            return FormatTooltip(typeKey, data?.Counters, data?.TextStats, false, rawDisplayMode, bannerNote);
         } catch { return string.Empty; }
+    }
+
+    internal static string FormatHistoryTooltipAppend(object? relic, RelicStatsPersistence.SnapshotEnvelope? snapshot) {
+        if (snapshot == null || snapshot.StatsUnavailable) return string.Empty;
+        var typeKey = GetTypeKey(relic);
+        if (typeKey == null) return string.Empty;
+
+        var instanceKey = GetInstanceKey(relic);
+        var key = instanceKey != null && (snapshot.Counters?.ContainsKey(instanceKey) == true
+            || snapshot.TextStats?.ContainsKey(instanceKey) == true) ? instanceKey : typeKey;
+        return FormatTooltip(typeKey, snapshot.Counters?.GetValueOrDefault(key),
+            snapshot.TextStats?.GetValueOrDefault(key), true, snapshot.RawDisplay, snapshot.Note);
+    }
+
+    static string FormatTooltip(
+        string typeKey,
+        IReadOnlyDictionary<string, int>? counters,
+        IReadOnlyDictionary<string, string>? storedTextStats,
+        bool historyMode,
+        bool rawDisplay,
+        string note
+    ) {
+        counters ??= emptyCounters;
+        storedTextStats ??= emptyTextStats;
+        if (rawDisplay) return FormatWithHeader(FormatRawStoredData(counters, storedTextStats, note));
+
+        var historyNote = historyMode ? note : string.Empty;
+        if (RelicStatsRegistry.IsImplementationChanged(typeKey)) {
+            var fallbackBody = FormatImplementationChanged(counters, historyMode, historyNote);
+            return FormatWithHeader(Localization.TranslateTooltip(fallbackBody));
+        }
+
+        var def = RelicStatsRegistry.GetDefinition(typeKey);
+        var textStats = FormatStoredTextStats(storedTextStats);
+        var body = def != null
+            ? def.Format(counters, textStats, historyMode, historyNote)
+            : BaseRelicStats.FormatDefault(RelicStatsRegistry.DefaultCounters, counters, historyMode, historyNote);
+
+        var bodyText = Localization.TranslateTooltip((body ?? string.Empty).TrimEnd());
+        return FormatWithHeader(bodyText);
     }
 
     static string FormatRawStoredData(
@@ -287,19 +279,6 @@ public static class RelicTracker {
         } catch { return false; }
     }
 
-    internal static bool IsHistoryStack() {
-        try {
-            var st = new StackTrace();
-            var frames = st.GetFrames();
-            if (frames == null) return false;
-            foreach (var f in frames) {
-                var tn = f.GetMethod()?.DeclaringType?.FullName;
-                if (tn != null && tn.IndexOf("history", StringComparison.OrdinalIgnoreCase) >= 0) return true;
-            }
-        } catch { }
-        return false;
-    }
-
     public static Dictionary<string, Dictionary<string,int>> ExportSnapshot() {
         var result = new Dictionary<string, Dictionary<string, int>>();
         foreach (var kv in dataByType) {
@@ -323,70 +302,27 @@ public static class RelicTracker {
         return result;
     }
 
-    public static void LoadSnapshot(
-        IDictionary<string, Dictionary<string,int>>? snapshot,
-        IDictionary<string, Dictionary<string,string>>? textSnapshot,
-        string note,
-        bool historyMode,
-        bool statsUnavailable = false,
-        bool rawDisplay = false
-    ) {
-        try {
-            bannerNote = historyMode || rawDisplay ? (note ?? string.Empty) : string.Empty;
-            tooltipOverrideNote = statsUnavailable ? (note ?? string.Empty) : string.Empty;
-            rawDisplayMode = rawDisplay;
-            var source = snapshot ?? new Dictionary<string, Dictionary<string,int>>();
-            var textSource = textSnapshot ?? new Dictionary<string, Dictionary<string,string>>();
-            if (historyMode) {
-                historyDataByType = new ConcurrentDictionary<string, RelicData>(StringComparer.Ordinal);
-                foreach (var kv in source) {
-                    var rd = new RelicData();
-                    foreach (var c in kv.Value) rd.Counters[c.Key] = c.Value;
-                    if (textSource.TryGetValue(kv.Key, out var textMap)) {
-                        foreach (var t in textMap) rd.TextStats[t.Key] = t.Value;
-                    }
-                    historyDataByType[kv.Key] = rd;
-                }
-                foreach (var tk in textSource) {
-                    if (historyDataByType.ContainsKey(tk.Key)) continue;
-                    var rd = new RelicData();
-                    foreach (var t in tk.Value) rd.TextStats[t.Key] = t.Value;
-                    historyDataByType[tk.Key] = rd;
-                }
-                RelicTracker.historyMode = true;
-                runActive = false;
-            } else {
-                dataByType = new ConcurrentDictionary<string, RelicData>(StringComparer.Ordinal);
-                foreach (var kv in source) {
-                    var rd = new RelicData();
-                    foreach (var c in kv.Value) rd.Counters[c.Key] = c.Value;
-                    if (textSource.TryGetValue(kv.Key, out var textMap)) {
-                        foreach (var t in textMap) rd.TextStats[t.Key] = t.Value;
-                    }
-                    dataByType[kv.Key] = rd;
-                }
-                foreach (var tk in textSource) {
-                    if (dataByType.ContainsKey(tk.Key)) continue;
-                    var rd = new RelicData();
-                    foreach (var t in tk.Value) rd.TextStats[t.Key] = t.Value;
-                    dataByType[tk.Key] = rd;
-                }
-                runActive = true;
-                RelicTracker.historyMode = false;
+    internal static void LoadRunSnapshot(RelicStatsPersistence.SnapshotEnvelope snapshot) {
+        var data = new ConcurrentDictionary<string, RelicData>(StringComparer.Ordinal);
+        if (snapshot.Counters != null) {
+            foreach (var (key, counters) in snapshot.Counters) {
+                var entry = new RelicData();
+                foreach (var (name, value) in counters) entry.Counters[name] = value;
+                data[key] = entry;
             }
-        } catch { }
-    }
+        }
+        if (snapshot.TextStats != null) {
+            foreach (var (key, textStats) in snapshot.TextStats) {
+                var entry = data.GetOrAdd(key, _ => new RelicData());
+                foreach (var (name, value) in textStats) entry.TextStats[name] = value;
+            }
+        }
 
-    internal static string CurrentBannerNote => bannerNote;
-    internal static bool CurrentStatsUnavailable => !string.IsNullOrWhiteSpace(tooltipOverrideNote);
-    internal static bool RawDisplayMode => rawDisplayMode;
-
-    internal static void ResumeLiveModePreservingData(string note, bool statsUnavailable, bool rawDisplay) {
-        bannerNote = rawDisplay ? (note ?? string.Empty) : string.Empty;
-        tooltipOverrideNote = statsUnavailable ? (note ?? string.Empty) : string.Empty;
-        rawDisplayMode = rawDisplay;
+        dataByType = data;
+        bannerNote = snapshot.RawDisplay ? snapshot.Note : string.Empty;
+        statsUnavailable = snapshot.StatsUnavailable;
+        rawDisplayMode = snapshot.RawDisplay;
         runActive = true;
-        historyMode = false;
     }
 
     public static class RelicPatches {
@@ -471,16 +407,4 @@ public static class RelicTracker {
         } catch { return null; }
     }
 
-    static void MaybeRestoreLiveAfterHistory() {
-        try {
-            // Restore after a history snapshot has taken over (historyMode true) once we're out of the history UI call stack and view.
-            if (historyMode && !RelicStatsPersistence.HistoryViewActive && !IsHistoryStack()) {
-                RelicStatsPersistence.RestoreSuspendedRunSnapshotIfAny();
-                if (historyMode && !RelicStatsPersistence.HistoryViewActive) {
-                    historyMode = false;
-                    runActive = true;
-                }
-            }
-        } catch { }
-    }
 }

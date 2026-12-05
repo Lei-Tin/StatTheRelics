@@ -10,25 +10,27 @@ using MegaCrit.Sts2.Core.Models.Relics;
 namespace StatTheRelics.Patches.Relics {
     [HarmonyPatch(typeof(AttackCommand), nameof(AttackCommand.Execute))]
     public static class ThumbscrewPatch {
-        static void Prefix(AttackCommand __instance, out int __state) {
-            __state = __instance.Results.Count();
+        static void Prefix(AttackCommand __instance, out int? __state) {
+            __state = null;
+            try {
+                if (__instance.Results is { } results) __state = results.Count();
+            } catch { }
         }
 
-        static void Postfix(AttackCommand __instance, Task<AttackCommand> __result, int __state) {
+        static void Postfix(AttackCommand __instance, Task<AttackCommand>? __result, int? __state) {
             try {
-                if (__instance.ModelSource is not CardModel card || card.Type != CardType.Attack || __result == null) return;
+                if (__state is not int previousHitCount || __instance.ModelSource is not CardModel card || card.Type != CardType.Attack) return;
                 var relic = ReflectionUtil.FindRelic<Thumbscrew>(card.Owner);
                 if (relic == null) return;
-                __result.ContinueWith(task => {
-                    try {
-                        if (task.Status != TaskStatus.RanToCompletion) return;
-                        var baseHits = ReflectionUtil.GetIntMemberValue(__instance, "_hitCount", 1);
-                        if (baseHits <= 1) return;
-                        // Only actual strikes populate Results; UI hit-count queries never reach here.
-                        var extraHits = Math.Clamp(__instance.Results.Skip(__state).Count(hit => hit.Count > 0) - baseHits, 0, 1);
-                        if (extraHits > 0) RelicTracker.AddAmount(relic, "Extra Hits Executed", extraHits);
-                    } catch { }
-                }, TaskContinuationOptions.ExecuteSynchronously);
+
+                CombatTaskObserver.OnSuccess(__result, command => {
+                    if (!ReferenceEquals(command, __instance)) return;
+                    var baseHits = ReflectionUtil.GetIntMemberValue(command, "_hitCount", 1);
+                    if (baseHits <= 1) return;
+                    // Only actual strikes populate Results; UI hit-count queries never reach here.
+                    var extraHits = Math.Clamp(command.Results.Skip(previousHitCount).Count(hit => hit.Count > 0) - baseHits, 0, 1);
+                    if (extraHits > 0) RelicTracker.AddAmount(relic, "Extra Hits Executed", extraHits);
+                });
             } catch { }
         }
     }
