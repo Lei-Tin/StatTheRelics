@@ -1,55 +1,28 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
 using HarmonyLib;
-using MegaCrit.Sts2.Core.Combat;
-using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models.Relics;
 
 namespace StatTheRelics.Patches.Relics {
-    [HarmonyPatch(typeof(FakeHappyFlower), nameof(FakeHappyFlower.AfterSideTurnStart))]
+    // Game v0.114.0+ moved the trigger from AfterSideTurnStart to
+    // BeforeSideTurnStart / AfterPlayerTurnStartEarly. Count the energy grant
+    // right where the game consumes GrantEnergyThisTurn so we match real grants.
+    [HarmonyPatch(typeof(FakeHappyFlower), nameof(FakeHappyFlower.AfterPlayerTurnStartEarly))]
     public static class FakeHappyFlowerPatch {
-        class FakeHappyFlowerState {
-            public int Energy { get; set; }
-            public bool ShouldTrigger { get; set; }
-        }
-
-        static void Prefix(FakeHappyFlower __instance, CombatSide side, IReadOnlyList<Creature> participants, ICombatState combatState, ref object __state) {
+        static void Prefix(FakeHappyFlower __instance, Player player, ref object __state) {
             try {
-                var ownerCreature = __instance?.Owner?.Creature;
-                if (__instance == null || ownerCreature == null || participants == null || !participants.Contains(ownerCreature)) return;
-
-                var turns = Math.Max(1, ReflectionUtil.GetDynamicVarIntValue(__instance, "Turns", 5));
-                var before = ReflectionUtil.GetIntMemberValue(__instance, "TurnsSeen", 0);
-                __state = new FakeHappyFlowerState {
-                    Energy = Math.Max(0, ReflectionUtil.GetDynamicVarIntValue(__instance, "Energy", 1)),
-                    ShouldTrigger = ((before + 1) % turns) == 0
-                };
-            } catch { }
-        }
-
-        static void Postfix(FakeHappyFlower __instance, Task __result, object __state) {
-            try {
-                var state = __state as FakeHappyFlowerState;
-                if (state == null || !state.ShouldTrigger || state.Energy <= 0) return;
-
-                if (__result == null) {
-                    Count(__instance, state);
-                    return;
+                if (__instance == null || player == null || __instance.Owner != player) return;
+                if (ReflectionUtil.GetMemberValue(__instance, "GrantEnergyThisTurn") is bool grant && grant) {
+                    __state = true;
                 }
-
-                __result.ContinueWith(task => {
-                    try {
-                        if (task.Status == TaskStatus.RanToCompletion) Count(__instance, state);
-                    } catch { }
-                });
             } catch { }
         }
 
-        static void Count(FakeHappyFlower relic, FakeHappyFlowerState state) {
+        static void Postfix(FakeHappyFlower __instance, object __state) {
             try {
-                RelicTracker.AddAmount(relic, "Energy Gained", state.Energy);
+                if (__state is bool grant && grant && __instance != null) {
+                    RelicTracker.AddAmount(__instance, "Energy Gained",
+                        ReflectionUtil.GetDynamicVarIntValue(__instance, "Energy", 1));
+                }
             } catch { }
         }
     }

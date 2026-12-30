@@ -331,8 +331,11 @@ public static class RelicTracker {
                 // Patch base RelicModel flash methods so every relic flash is counted, even when the flash is invoked in the base class.
                 var relicModelType = AccessTools.TypeByName("MegaCrit.Sts2.Core.Models.RelicModel");
                 if (relicModelType != null) {
+                    // Only patch the parameterless Flash(): RelicModel.Flash()
+                    // delegates to Flash(IEnumerable<Creature>), so patching both
+                    // overloads counted every flash twice.
                     var flashMethods = relicModelType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                        .Where(m => m.Name.Equals("Flash", StringComparison.OrdinalIgnoreCase));
+                        .Where(m => m.Name.Equals("Flash", StringComparison.OrdinalIgnoreCase) && m.GetParameters().Length == 0);
                     foreach (var fm in flashMethods) {
                         try { harmony.Patch(fm, prefix: new HarmonyMethod(typeof(RelicPatches).GetMethod(nameof(CountFlashPrefix), BindingFlags.Static | BindingFlags.NonPublic))); } catch { }
                     }
