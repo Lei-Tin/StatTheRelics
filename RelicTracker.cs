@@ -20,6 +20,7 @@ public static class RelicTracker {
     static ConcurrentDictionary<string, RelicData> dataByType = new();
     static volatile bool runActive;
     static int runSessionId;
+    internal static int RunSessionId => Volatile.Read(ref runSessionId);
     static string bannerNote = string.Empty;
     static volatile bool rawDisplayMode;
     static bool statsUnavailable;
@@ -319,6 +320,7 @@ public static class RelicTracker {
         }
 
         dataByType = data;
+        Interlocked.Increment(ref runSessionId);
         bannerNote = snapshot.RawDisplay ? snapshot.Note : string.Empty;
         statsUnavailable = snapshot.StatsUnavailable;
         rawDisplayMode = snapshot.RawDisplay;
@@ -328,16 +330,14 @@ public static class RelicTracker {
     public static class RelicPatches {
         public static void ApplyDynamicPatches(Harmony harmony) {
             try {
-                // Patch base RelicModel flash methods so every relic flash is counted, even when the flash is invoked in the base class.
                 var relicModelType = AccessTools.TypeByName("MegaCrit.Sts2.Core.Models.RelicModel");
                 if (relicModelType != null) {
-                    // Only patch the parameterless Flash(): RelicModel.Flash()
-                    // delegates to Flash(IEnumerable<Creature>), so patching both
-                    // overloads counted every flash twice.
-                    var flashMethods = relicModelType.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
-                        .Where(m => m.Name.Equals("Flash", StringComparison.OrdinalIgnoreCase) && m.GetParameters().Length == 0);
-                    foreach (var fm in flashMethods) {
-                        try { harmony.Patch(fm, prefix: new HarmonyMethod(typeof(RelicPatches).GetMethod(nameof(CountFlashPrefix), BindingFlags.Static | BindingFlags.NonPublic))); } catch { }
+                    // Flash() forwards to this overload. Direct targeted flashes use it too.
+                    var flash = AccessTools.DeclaredMethod(relicModelType, "Flash",
+                        new[] { typeof(IEnumerable<MegaCrit.Sts2.Core.Entities.Creatures.Creature>) });
+                    if (flash != null) {
+                        try { harmony.Patch(flash, prefix: new HarmonyMethod(typeof(RelicPatches), nameof(CountFlashPrefix))); }
+                        catch (Exception ex) { ModLog.Exception("RelicModel.Flash", ex); }
                     }
 
                     // Seed tracker entries when relics are obtained so 0-value counters can still render.
@@ -355,7 +355,7 @@ public static class RelicTracker {
             } catch { }
         }
 
-        static void CountFlashPrefix(object __instance, MethodBase __originalMethod) {
+        static void CountFlashPrefix(object __instance) {
             try {
                 var tk = GetTypeKey(__instance);
                 if (tk == null) return;

@@ -1,29 +1,22 @@
+using System.Reflection;
 using HarmonyLib;
-using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.Models.Relics;
 
-namespace StatTheRelics.Patches.Relics {
-    // Game v0.114.0+ moved the trigger from AfterSideTurnStart to
-    // BeforeSideTurnStart / AfterPlayerTurnStartEarly. Count the energy grant
-    // right where the game consumes GrantEnergyThisTurn so we match real grants.
-    [HarmonyPatch(typeof(FakeHappyFlower), nameof(FakeHappyFlower.AfterPlayerTurnStartEarly))]
-    public static class FakeHappyFlowerPatch {
-        static void Prefix(FakeHappyFlower __instance, Player player, ref object __state) {
-            try {
-                if (__instance == null || player == null || __instance.Owner != player) return;
-                if (ReflectionUtil.GetMemberValue(__instance, "GrantEnergyThisTurn") is bool grant && grant) {
-                    __state = true;
-                }
-            } catch { }
-        }
+namespace StatTheRelics.Patches.Relics;
 
-        static void Postfix(FakeHappyFlower __instance, object __state) {
-            try {
-                if (__state is bool grant && grant && __instance != null) {
-                    RelicTracker.AddAmount(__instance, "Energy Gained",
-                        ReflectionUtil.GetDynamicVarIntValue(__instance, "Energy", 1));
-                }
-            } catch { }
-        }
+[HarmonyPatch]
+[PatchTargetAlternative(typeof(FakeHappyFlower), "AfterPlayerTurnStartEarly")]
+[PatchTargetAlternative(typeof(FakeHappyFlower), "AfterSideTurnStart")]
+public static class FakeHappyFlowerPatch {
+    static MethodBase TargetMethod() => PatchTargetResolver.RequireAny(
+        typeof(FakeHappyFlower),
+        new PatchTargetCandidate("AfterPlayerTurnStartEarly"),
+        new PatchTargetCandidate("AfterSideTurnStart"));
+
+    static void Prefix(FakeHappyFlower __instance, object[] __args, out FlowerEnergyTracking.Activation? __state) =>
+        __state = FlowerEnergyTracking.Before(__instance, __args);
+
+    static void Postfix(FakeHappyFlower __instance, Task? __result, FlowerEnergyTracking.Activation? __state, bool __runOriginal) {
+        if (__runOriginal) FlowerEnergyTracking.After(__instance, __state, __result);
     }
 }
