@@ -6,13 +6,8 @@ using System.Text.Json;
 internal static class Localization {
     internal const string DirectoryName = "localization";
     internal const string DefaultLanguageCode = "eng";
-    internal const string ArchivedStatsFormat = "Archived stats (mod {0}, game {1}; current mod {2}, game {3})";
     internal const string VersionMismatchFormat = "StatTheRelics data was saved by mod version {0}, but the current mod version is {1}. No relic stats are available for this save.";
 
-    const string ArchivedStatsPrefix = "Archived stats (mod ";
-    const string ArchivedGameSeparator = ", game ";
-    const string ArchivedCurrentModSeparator = "; current mod ";
-    const string ArchivedStatsSuffix = ")";
     const string VersionMismatchPrefix = "StatTheRelics data was saved by mod version ";
     const string VersionMismatchSeparator = ", but the current mod version is ";
     const string VersionMismatchSuffix = ". No relic stats are available for this save.";
@@ -145,7 +140,6 @@ internal static class Localization {
 
     static string TranslateLine(string line) {
         if (translations.TryGetValue(line, out var exact) && !string.IsNullOrWhiteSpace(exact)) return exact;
-        if (TryTranslateArchivedStats(line, out var archivedStats)) return archivedStats;
         if (TryTranslateVersionMismatch(line, out var versionMismatch)) return versionMismatch;
 
         var separatorIndex = line.IndexOf(':');
@@ -157,39 +151,6 @@ internal static class Localization {
         }
 
         return line;
-    }
-
-    static bool TryTranslateArchivedStats(string line, out string translated) {
-        translated = string.Empty;
-        if (!line.StartsWith(ArchivedStatsPrefix, StringComparison.Ordinal)
-            || !line.EndsWith(ArchivedStatsSuffix, StringComparison.Ordinal)) {
-            return false;
-        }
-
-        var values = line[ArchivedStatsPrefix.Length..^ArchivedStatsSuffix.Length];
-        var savedGameIndex = values.IndexOf(ArchivedGameSeparator, StringComparison.Ordinal);
-        if (savedGameIndex < 0) return false;
-
-        var currentModIndex = values.IndexOf(
-            ArchivedCurrentModSeparator,
-            savedGameIndex + ArchivedGameSeparator.Length,
-            StringComparison.Ordinal
-        );
-        if (currentModIndex < 0) return false;
-
-        var currentGameIndex = values.IndexOf(
-            ArchivedGameSeparator,
-            currentModIndex + ArchivedCurrentModSeparator.Length,
-            StringComparison.Ordinal
-        );
-        if (currentGameIndex < 0) return false;
-
-        var savedMod = TranslateUnknown(values[..savedGameIndex]);
-        var savedGame = TranslateUnknown(values[(savedGameIndex + ArchivedGameSeparator.Length)..currentModIndex]);
-        var currentMod = TranslateUnknown(values[(currentModIndex + ArchivedCurrentModSeparator.Length)..currentGameIndex]);
-        var currentGame = TranslateUnknown(values[(currentGameIndex + ArchivedGameSeparator.Length)..]);
-        translated = Format(ArchivedStatsFormat, savedMod, savedGame, currentMod, currentGame);
-        return true;
     }
 
     static bool TryTranslateVersionMismatch(string line, out string translated) {

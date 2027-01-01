@@ -121,6 +121,20 @@ try {
         $expect += 'CHECK combined remFirst=False hp=40 rod=1 remnant=6',
             'CHECK combined remFirst=True hp=41 rod=1 remnant=7',
             'CHECK doubled HappyFlower actual=2 tracked=2','CHECK doubled FakeHappyFlower actual=2 tracked=2'
+        $header = '[purple][StatTheRelics][/purple] | '
+        $notice = ' | Version mismatch. Stats may be off.'
+        $pear = "${header}Max HP Gained: 10"
+        $expect += "CHECK archive pear $pear$notice", "CHECK archive game only $pear$notice",
+            "CHECK archive old fiddle ${header}Extra Draws: 8$notice",
+            "CHECK archive text ${header}Relic Offered: | Pear$notice",
+            "CHECK archive flash only ${header}Flashes: 4$notice",
+            "CHECK archive unknown ${header}Old stat: 0 | Old name: Echo$notice",
+            "CHECK archive count only ${header}Cards Removed: 2$notice",
+            "CHECK archive list ${header}Cards Removed: | Strike, Defend$notice",
+            "CHECK archive layout ${header}0 Cost: 1 | 1 Cost: 1 | 2 Cost: 1 | 3 Cost: 1 | Average Cost: 1.50$notice",
+            "CHECK archive pear zhs ${header}获得的最大生命值: 10 | 版本不同，数据可能不准。",
+            "CHECK current pear $pear", "CHECK resumed pear $pear$notice",
+            'CHECK pear export flash=False', 'CHECK resumed missing hidden=True', 'CHECK original flash preserved=True'
         if ($lines -match 'HoverTipPatch failed|using Flash fallback|initialization failed') {throw 'Unexpected fallback or patch failure'}
     } else {
         if (!($lines -match 'HoverTipPatch failed.*CanonicalModelException')) {throw 'Expected the preview exception'}

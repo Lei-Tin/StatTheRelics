@@ -83,6 +83,56 @@ public partial class Probe : Node
             }
         }
     }
+    static bool Chinese(ref string __result) { __result = "zhs"; return false; }
+
+    static void CheckArchivedTooltips(Assembly asm, Harmony harmony, Pear pear, Fiddle fiddle, SmallCapsule capsule, FakeSneckoEye eye, PreciseScissors scissors)
+    {
+        var persistence = asm.GetType("StatTheRelics.RelicStats.RelicStatsPersistence")!;
+        var history = AccessTools.Method(typeof(RelicTracker), "FormatHistoryTooltipAppend");
+        var store = DispatchProxy.Create<ISaveStore, Store>();
+        var files = (Store)(object)store;
+        string Hover(RelicModel relic, Dictionary<string, int> counts, Dictionary<string, string>? text = null, string modVersion = "1.0.9")
+        {
+            // Synthetic 1.0.9 record, including the redundant Flashes field from older exports.
+            var key = relic.GetType().FullName + "|player:" + relic.Owner.NetId;
+            files.Json = System.Text.Json.JsonSerializer.Serialize(new {
+                ModVersion = modVersion, GameVersion = "v0.113.1", GameBuild = "older",
+                Counters = new Dictionary<string, Dictionary<string, int>> { [key] = counts },
+                TextStats = new Dictionary<string, Dictionary<string, string>> { [key] = text ?? new() }
+            });
+            var snapshot = AccessTools.Method(persistence, "LoadHistorySnapshot").Invoke(null, new object[] { "old.run", store });
+            return (string)history.Invoke(null, new[] { relic, snapshot })!;
+        }
+        string Lines(string tip) => tip.Replace("\r", "").Replace("\n", " | ");
+        var pearStats = new Dictionary<string, int> { ["Max HP Gained"] = 10, ["Flashes"] = 0 };
+        GD.Print("CHECK archive pear " + Lines(Hover(pear, pearStats)));
+        GD.Print("CHECK archive old fiddle " + Lines(Hover(fiddle, new() { ["Extra Draws"] = 8, ["Flashes"] = 3 })));
+        GD.Print("CHECK archive text " + Lines(Hover(capsule, new() { ["Flashes"] = 2 }, new() { ["Relic Offered"] = "Pear" })));
+        GD.Print("CHECK archive flash only " + Lines(Hover(pear, new() { ["Flashes"] = 4 })));
+        GD.Print("CHECK archive unknown " + Lines(Hover(pear, new() { ["Old stat"] = 0, ["Flashes"] = 7 }, new() { ["Old name"] = "Echo" })));
+        GD.Print("CHECK archive count only " + Lines(Hover(scissors, new() { ["Cards Removed"] = 2 })));
+        GD.Print("CHECK archive list " + Lines(Hover(scissors, new() { ["Cards Removed"] = 2 }, new() { ["Cards Removed"] = "Strike, Defend" })));
+        var currentMod = (string)AccessTools.Field(persistence, "currentModVersion").GetValue(null)!;
+        GD.Print("CHECK archive game only " + Lines(Hover(pear, pearStats, modVersion: currentMod)));
+        var costs = new Dictionary<string, int> { ["0 Cost"] = 1, ["1 Cost"] = 1, ["2 Cost"] = 1, ["3 Cost"] = 1, ["Flashes"] = 4 };
+        var custom = Lines(Hover(eye, costs));
+        GD.Print("CHECK archive layout " + custom.Replace($"{1.5m:F2}", "1.50"));
+        var language = AccessTools.Method(asm.GetType("Localization"), "GetCurrentLanguageCode");
+        var chinese = AccessTools.Method(typeof(Probe), nameof(Chinese));
+        harmony.Patch(language, prefix: new HarmonyMethod(chinese));
+        try { GD.Print("CHECK archive pear zhs " + Lines(Hover(pear, pearStats))); }
+        finally { harmony.Unpatch(language, chinese); }
+
+        RelicTracker.StartNewRunSession("archive export");
+        RelicTracker.AddAmount(pear, "Max HP Gained", 10);
+        GD.Print("CHECK current pear " + Lines(RelicTracker.FormatTooltipAppend(pear)));
+        GD.Print("CHECK pear export flash=" + RelicTracker.ExportSnapshot().Values.Single().ContainsKey("Flashes"));
+        AccessTools.Method(persistence, "RestoreRunSnapshot").Invoke(null, new object[] { "old.run", store });
+        GD.Print("CHECK resumed pear " + Lines(RelicTracker.FormatTooltipAppend(pear)));
+        GD.Print("CHECK resumed missing hidden=" + string.IsNullOrEmpty(RelicTracker.FormatTooltipAppend(fiddle)));
+        GD.Print("CHECK original flash preserved=" + RelicTracker.ExportSnapshot().Values.Single().ContainsKey("Flashes"));
+    }
+
     static void Test()
     {
         TestMode.IsOn = true;
@@ -371,6 +421,9 @@ public partial class Probe : Node
             counters.Remove(key + "|player:" + p.NetId);
             a.GetType().GetProperty("TextStats")!.SetValue(a, new Dictionary<string, Dictionary<string, string>>());
             GD.Print("CHECK legacy " + Hover(a).Split('\n').Last());
+
+            if (AccessTools.Method(persistence, "RestoreRunSnapshot") != null)
+                CheckArchivedTooltips(asm, harmony, Owned<Pear>(), f, Owned<SmallCapsule>(), Owned<FakeSneckoEye>(), Owned<PreciseScissors>());
 
             // Switch the real history node between two loaded records while reusing a holder.
             // Keep the nodes off the scene tree to avoid starting the rest of the game's UI.

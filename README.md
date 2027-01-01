@@ -24,7 +24,7 @@ This branch builds **1.0.12**. See [GitHub Releases](https://github.com/Lei-Tin/
 - Restores saved stats when continuing a run or viewing run history.
 - Follows the game's language automatically, with English and Simplified Chinese included.
 - Stores the mod version and game build in each sidecar snapshot.
-- Keeps older snapshots readable after a mod or game update under an archived-stats header.
+- Keeps older stats readable after a mod or game update, with a short version warning below the numbers.
 
 ## Installation
 
@@ -62,7 +62,7 @@ Install and enable the Mod before starting the run whose statistics you want to 
 
 Run-history relic tooltips display the saved snapshot for the selected run, including when browsing with Run History Plus. Relic Collection and other compendium-style views intentionally do not show run-specific stats.
 
-Stat snapshots include the Mod version and game build. After an update, older snapshots remain readable under an archived-stats header without applying the current relic implementation. Stored card and relic references are resolved using the current game language; new counters or renamed fields are not inferred retroactively.
+Snapshots include the mod version and game build. When versions differ, tooltips use the familiar layout if the saved fields fit. Otherwise they list the saved values, leaving missing counters out. Card and relic names use the current game language. `Flashes` appears only when it is the sole statistic.
 
 ### Supported versions
 
@@ -79,7 +79,7 @@ Mod `1.0.12` declares a minimum game version of `v0.113.1`. The regression check
 
 Existing patch alternatives and optional hooks handle specific API differences. They do not make this DLL backward-compatible with games that lack its referenced relic types. Use the matching Mod release in the table rather than lowering the manifest's minimum version.
 
-Saved-stat compatibility is separate from DLL compatibility: snapshots from another Mod/game build can be displayed as archived, original values. They are not migrated to current relic behavior or used to reconstruct missing counters.
+Reading older stats is separate from DLL compatibility. Viewing an old run leaves its saved values unchanged.
 
 The game keeps modded and unmodded saves separately. Switching back to an unmodded launch can therefore show different progress; it does not mean that Stat The Relics deleted a save. Recent game versions copy unmodded progress when creating the modded save for the first time, as described in the official [Major Update #2 notes](https://steamcommunity.com/ogg/2868840/announcements/detail/710026912607505281).
 
@@ -90,7 +90,7 @@ If no counters appear:
 1. Confirm **Stat The Relics** is listed in the main menu's settings -> **Modding** screen, then restart the game.
 2. Confirm Steam finished downloading the Workshop item and that no second manual copy is installed.
 3. Test during an active run by hovering an owned relic; the Relic Collection screen intentionally shows no run counters.
-4. If a tooltip has an archived-stats header, its values came from an older Mod or game version and are shown without applying the current relic implementation.
+4. A version warning below the stats means the mod or game build differs from the one that recorded them. A relic may have worked differently in that run.
 5. Update both the game and the Mod. A newly released game or beta update may require a matching Mod update.
 
 ## Translation

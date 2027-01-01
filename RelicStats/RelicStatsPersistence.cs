@@ -170,9 +170,7 @@ namespace StatTheRelics.RelicStats {
         }
 
         static void MarkAsArchivedSnapshot(SnapshotEnvelope env) {
-            var savedMod = DisplayVersion(env.ModVersion);
-            var savedGame = DisplayVersion(env.GameVersion);
-            env.Note = $"Archived stats (mod {savedMod}, game {savedGame}; current mod {currentModVersion}, game {currentGameVersion})\nStored values are shown without applying the current relic implementation.";
+            // Localize the mismatch notice when hovering, even for older saves with a long Note.
             env.StatsUnavailable = false;
             env.RawDisplay = true;
         }
@@ -189,11 +187,6 @@ namespace StatTheRelics.RelicStats {
         static bool IsKnownVersion(string? value) {
             return !string.IsNullOrWhiteSpace(value)
                 && !string.Equals(value.Trim(), "unknown", StringComparison.OrdinalIgnoreCase);
-        }
-
-        static string DisplayVersion(string? version) {
-            var normalized = NormalizeVersion(version);
-            return string.IsNullOrWhiteSpace(normalized) ? "Unknown" : normalized;
         }
 
         static string GetCurrentModVersion() {

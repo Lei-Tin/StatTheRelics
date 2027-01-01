@@ -171,8 +171,12 @@ public static class RelicTracker {
             var typeKey = GetTypeKey(relic);
             if (typeKey == null) return string.Empty;
 
+            if (rawDisplayMode) {
+                if (!TryGetDataForRelic(dataByType, relic, typeKey, out var saved) || saved == null) return string.Empty;
+                return FormatTooltip(typeKey, saved.Counters, saved.TextStats, false, true, bannerNote);
+            }
             var data = GetOrCreate(relic);
-            return FormatTooltip(typeKey, data?.Counters, data?.TextStats, false, rawDisplayMode, bannerNote);
+            return FormatTooltip(typeKey, data?.Counters, data?.TextStats, false, false, bannerNote);
         } catch { return string.Empty; }
     }
 
@@ -208,15 +212,19 @@ public static class RelicTracker {
     ) {
         counters ??= emptyCounters;
         storedTextStats ??= emptyTextStats;
-        if (rawDisplay) return FormatWithHeader(FormatRawStoredData(counters, storedTextStats, note));
+        var def = RelicStatsRegistry.GetDefinition(typeKey);
+        var changed = RelicStatsRegistry.IsImplementationChanged(typeKey);
+        if (rawDisplay) {
+            var saved = FormatSavedStats(changed ? null : def, counters, storedTextStats, historyMode);
+            return FormatWithHeader(saved + "\n" + Localization.Get("Version mismatch. Stats may be off."));
+        }
 
         var historyNote = historyMode ? note : string.Empty;
-        if (RelicStatsRegistry.IsImplementationChanged(typeKey)) {
+        if (changed) {
             var fallbackBody = FormatImplementationChanged(counters, historyMode, historyNote);
             return FormatWithHeader(Localization.TranslateTooltip(fallbackBody));
         }
 
-        var def = RelicStatsRegistry.GetDefinition(typeKey);
         var textStats = FormatStoredTextStats(storedTextStats);
         var body = def != null
             ? def.Format(counters, textStats, historyMode, historyNote)
@@ -226,30 +234,46 @@ public static class RelicTracker {
         return FormatWithHeader(bodyText);
     }
 
-    static string FormatRawStoredData(
+    static bool IsFlash(string key) => string.Equals(key, "Flashes", StringComparison.OrdinalIgnoreCase);
+
+    static string FormatSavedStats(
+        BaseRelicStats? definition,
         IReadOnlyDictionary<string, int> counters,
-        IReadOnlyDictionary<string, string> textStats,
-        string note
+        IReadOnlyDictionary<string, string> storedTextStats,
+        bool historyMode
     ) {
+        var textStats = FormatStoredTextStats(storedTextStats);
+        var hasDetails = counters.Keys.Any(key => !IsFlash(key)) || textStats.Values.Any(v => !string.IsNullOrWhiteSpace(v));
+        if (hasDetails && counters.Keys.Any(IsFlash)) {
+            counters = counters.Where(pair => !IsFlash(pair.Key)).ToDictionary(pair => pair.Key, pair => pair.Value);
+        }
+
+        // Reuse the usual layout only when it can represent the saved fields. A newer
+        // definition may add default zeros (Fiddle) or omit retired fields entirely.
+        if (hasDetails && definition != null) {
+            var keys = definition.DefaultCounters;
+            if (keys.Count == counters.Count && keys.All(counters.ContainsKey)) {
+                var body = definition.Format(counters, textStats, historyMode, string.Empty).TrimEnd();
+                // Some layouts show card names in place of the count (e.g. Precise Scissors).
+                // Keep the number when the older save lacks that list.
+                var showsCounters = counters.All(pair =>
+                    body.Contains($"{pair.Key}: {pair.Value}", StringComparison.Ordinal)
+                    || (textStats.TryGetValue(pair.Key, out var list) && !string.IsNullOrWhiteSpace(list)));
+                var showsText = textStats.Values.All(value =>
+                    string.IsNullOrWhiteSpace(value) || body.Contains(value, StringComparison.Ordinal));
+                if (showsCounters && showsText) return Localization.TranslateTooltip(body);
+            }
+        }
+
         var sb = new StringBuilder();
-        if (!string.IsNullOrWhiteSpace(note)) sb.AppendLine(Localization.TranslateTooltip(note.TrimEnd()));
-
-        if (counters.Count > 0) {
-            sb.AppendLine(Localization.Get("Counters") + ":");
-            foreach (var kv in counters.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)) {
-                sb.AppendLine($"{kv.Key}: {kv.Value}");
-            }
+        foreach (var pair in counters.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)) {
+            sb.AppendLine($"{Localization.Get(pair.Key)}: {pair.Value}");
         }
-
-        if (textStats.Count > 0) {
-            sb.AppendLine(Localization.Get("Text stats") + ":");
-            foreach (var kv in textStats.OrderBy(kv => kv.Key, StringComparer.OrdinalIgnoreCase)) {
-                sb.AppendLine($"{kv.Key}: {FormatStoredTextValue(kv.Value)}");
-            }
+        foreach (var pair in textStats.OrderBy(pair => pair.Key, StringComparer.OrdinalIgnoreCase)) {
+            if (!string.IsNullOrWhiteSpace(pair.Value))
+                sb.AppendLine($"{Localization.Get(pair.Key)}: {pair.Value}");
         }
-
-        if (counters.Count == 0 && textStats.Count == 0) sb.Append(Localization.Get("No stored values for this relic"));
-        return sb.ToString().TrimEnd();
+        return sb.Length > 0 ? sb.ToString().TrimEnd() : Localization.Get("No stored values for this relic");
     }
 
     static string FormatImplementationChanged(
@@ -292,15 +316,10 @@ public static class RelicTracker {
 
     public static Dictionary<string, Dictionary<string,int>> ExportSnapshot() {
         var result = new Dictionary<string, Dictionary<string, int>>();
+        // GetOrCreate seeds defaults using the relic type. Looking them up again with
+        // a player-qualified key used to insert a spurious Flashes: 0 in each save.
         foreach (var kv in dataByType) {
-            var map = new Dictionary<string, int>(kv.Value.Counters);
-            var defaults = RelicStatsRegistry.GetDefaultCounters(kv.Key);
-            if (defaults != null) {
-                foreach (var key in defaults) {
-                    if (!string.IsNullOrWhiteSpace(key) && !map.ContainsKey(key)) map[key] = 0;
-                }
-            }
-            result[kv.Key] = map;
+            result[kv.Key] = new Dictionary<string, int>(kv.Value.Counters);
         }
         return result;
     }
