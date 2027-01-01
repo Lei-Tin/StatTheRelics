@@ -4,9 +4,15 @@
 
 Stat The Relics displays live and historical stat counters for relics in Slay the Spire 2. It appends usage data to relic tooltips and saves that data alongside run saves and run history.
 
-This branch builds **1.0.12**. See [GitHub Releases](https://github.com/Lei-Tin/StatTheRelics/releases) for published packages.
+This branch builds **1.0.13**. See [GitHub Releases](https://github.com/Lei-Tin/StatTheRelics/releases) for published packages.
 
 [Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3750161122)
+
+## Changes in 1.0.13
+
+- Older runs use the familiar relic tooltip layout when the saved fields fit. If a relic has changed, the tooltip shows the recorded values and leaves missing counters out.
+- Gold labels show which mod or game versions differ, with arrows from the saved version to the current one.
+- Older tooltips hide Flashes when more specific stats are available. New saves no longer add an extra Flashes counter to those relics.
 
 ## Changes in 1.0.12
 
@@ -68,14 +74,14 @@ Snapshots include the mod version and game build. When versions differ, tooltips
 
 | Game version | Mod version | Support status |
 | --- | --- | --- |
-| `v0.115.0` | `1.0.12` | Build, Harmony loading and [isolated combat, save and history checks](./Compatibility/Regression115/README.md) passed. |
+| `v0.115.0` | `1.0.13` | Build, Harmony loading and [isolated combat, save and history checks](./Compatibility/Regression115/README.md) passed. |
 | `v0.114.0` | `1.0.11` | Build, Harmony loading, and isolated combat and Run History checks passed. |
 | `v0.113.1` | `1.0.10` | Build, relic coverage, and Harmony loading passed for this release. |
 | `v0.110.1` | `1.0.8` | Supported by the previous release; not retested in this update. |
 | `v0.107.1` | `1.0.8` | Supported by the previous release; not retested in this update. |
 | Other game versions | — | Not verified; compatibility is not guaranteed. |
 
-Mod `1.0.12` declares a minimum game version of `v0.113.1`. The regression checks for this build used `v0.115.0` in an isolated Godot environment. Earlier game builds were not retested.
+Mod `1.0.13` declares a minimum game version of `v0.113.1`. The regression checks for this build used `v0.115.0` in an isolated Godot environment. Earlier game builds were not retested.
 
 Existing patch alternatives and optional hooks handle specific API differences. They do not make this DLL backward-compatible with games that lack its referenced relic types. Use the matching Mod release in the table rather than lowering the manifest's minimum version.
 

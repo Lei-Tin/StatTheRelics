@@ -11,7 +11,7 @@ Run from the checkout being tested.
 To run the same checks against a local package built from this checkout, use the following command. The runner isolates each ZIP by its digest and verifies the DLL copied into the test project against the extracted DLL.
 
 ```powershell
-.\Compatibility\Regression115\Run.ps1 -ModZip .\StatTheRelics_v1.0.12.zip
+.\Compatibility\Regression115\Run.ps1 -ModZip .\StatTheRelics_v1.0.13.zip
 ```
 
 For comparison, supply a checkout that has local.props and the unchanged GitHub release ZIP at its root or in obj/release-v<version>. The script verifies the release digest before loading the DLL. The anchor case expects a checkout of the separate Anchor experiment based on 1.0.11.

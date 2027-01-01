@@ -15,7 +15,7 @@
 		<ModDisplayName Condition="'$(ModDisplayName)' == ''">Example Mod</ModDisplayName>
 		<ModAuthor Condition="'$(ModAuthor)' == ''">Unknown</ModAuthor>
 		<!-- Keep the assembly, manifest and ZIP in sync even with a stale local.props. -->
-		<ModVersion>1.0.12</ModVersion>
+		<ModVersion>1.0.13</ModVersion>
 		<MinGameVersion Condition="'$(MinGameVersion)' == ''">0.113.1</MinGameVersion>
 
 		<AssemblyName>$(ModName)</AssemblyName>
