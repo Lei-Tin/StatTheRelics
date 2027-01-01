@@ -1,4 +1,4 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 	<!-- Import user-specific paths -->
 	<Import Project="local.props" Condition="Exists('local.props')" />
 
@@ -14,7 +14,8 @@
 		<ModName Condition="'$(ModName)' == ''">ExampleMod</ModName>
 		<ModDisplayName Condition="'$(ModDisplayName)' == ''">Example Mod</ModDisplayName>
 		<ModAuthor Condition="'$(ModAuthor)' == ''">Unknown</ModAuthor>
-		<ModVersion Condition="'$(ModVersion)' == ''">1.0.0</ModVersion>
+		<!-- Keep the assembly, manifest and ZIP in sync even with a stale local.props. -->
+		<ModVersion>1.0.12</ModVersion>
 		<MinGameVersion Condition="'$(MinGameVersion)' == ''">0.113.1</MinGameVersion>
 
 		<AssemblyName>$(ModName)</AssemblyName>
@@ -43,7 +44,7 @@
 	</ItemGroup>
 
 	<ItemGroup>
-		<Compile Remove="tools\**" />
+		<Compile Remove="tools\**;Compatibility\Regression115\**" />
 		<None Remove="tools\**" />
 		<Content Include="localization\*.*">
 			<CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>

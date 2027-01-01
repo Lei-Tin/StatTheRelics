@@ -1,0 +1,12 @@
+<Project Sdk="Godot.NET.Sdk/4.5.1">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="sts2" HintPath="$(RELIC_TEST_DATA)/sts2.dll"/>
+    <Reference Include="0Harmony" HintPath="$(RELIC_TEST_DATA)/0Harmony.dll"/>
+    <Reference Include="StatTheRelics" HintPath="../StatTheRelics/StatTheRelics.dll"/>
+  </ItemGroup>
+</Project>

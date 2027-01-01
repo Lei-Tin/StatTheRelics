@@ -4,9 +4,17 @@
 
 Stat The Relics displays live and historical stat counters for relics in Slay the Spire 2. It appends usage data to relic tooltips and saves that data alongside run saves and run history.
 
-Current version: `1.0.10`
+This branch builds **1.0.12**. See [GitHub Releases](https://github.com/Lei-Tin/StatTheRelics/releases) for published packages.
 
 [Steam Workshop page](https://steamcommunity.com/sharedfiles/filedetails/?id=3750161122)
+
+## Changes in 1.0.12
+
+- Tungsten Rod, The Boot and Beating Remnant count whole HP changes when damage resolves. Previews and repeated calculations do not add to the counters.
+- Happy Flower and Fake Happy Flower track net energy gained on their active turn. Targeted flashes count once.
+- Fiddle tracks extra draws and the number of cards in requests it blocked. Other draw blockers get no credit on Fiddle.
+- Relic previews skip owner lookups on immutable models. Run History preserves recorded zeros and hides missing player entries.
+- Selecting a saved run loads its stats once and clears stale data when no stats were saved. Existing history files keep their recorded totals.
 
 ## Features
 
@@ -60,13 +68,14 @@ Stat snapshots include the Mod version and game build. After an update, older sn
 
 | Game version | Mod version | Support status |
 | --- | --- | --- |
+| `v0.115.0` | `1.0.12` | Build, Harmony loading and [isolated combat, save and history checks](./Compatibility/Regression115/README.md) passed. |
 | `v0.114.0` | `1.0.11` | Build, Harmony loading, and isolated combat and Run History checks passed. |
 | `v0.113.1` | `1.0.10` | Build, relic coverage, and Harmony loading passed for this release. |
 | `v0.110.1` | `1.0.8` | Supported by the previous release; not retested in this update. |
 | `v0.107.1` | `1.0.8` | Supported by the previous release; not retested in this update. |
 | Other game versions | — | Not verified; compatibility is not guaranteed. |
 
-Mod `1.0.11` declares a minimum game version of `v0.113.1`. The targeted regression checks for this release used `v0.114.0` in an isolated Godot environment.
+Mod `1.0.12` declares a minimum game version of `v0.113.1`. The regression checks for this build used `v0.115.0` in an isolated Godot environment. Earlier game builds were not retested.
 
 Existing patch alternatives and optional hooks handle specific API differences. They do not make this DLL backward-compatible with games that lack its referenced relic types. Use the matching Mod release in the table rather than lowering the manifest's minimum version.
 
@@ -114,13 +123,12 @@ Create `local.props` in the project root:
     <ModDisplayName>Stat The Relics</ModDisplayName>
     <ModDescription>Displays stats for the various relics found in the spire</ModDescription>
     <ModAuthor>LeiT</ModAuthor>
-    <ModVersion>1.0.10</ModVersion>
     <MinGameVersion>0.113.1</MinGameVersion>
   </PropertyGroup>
 </Project>
 ```
 
-Build with:
+The project sets the version in `StatTheRelics.csproj`. Older `ModVersion` values in `local.props` are ignored. Run the following command to install a development build.
 
 ```powershell
 dotnet build
