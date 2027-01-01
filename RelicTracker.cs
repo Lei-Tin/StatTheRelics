@@ -181,8 +181,18 @@ public static class RelicTracker {
         if (typeKey == null) return string.Empty;
 
         var instanceKey = GetInstanceKey(relic);
-        var key = instanceKey != null && (snapshot.Counters?.ContainsKey(instanceKey) == true
-            || snapshot.TextStats?.ContainsKey(instanceKey) == true) ? instanceKey : typeKey;
+        bool HasEntry(string id) => snapshot.Counters?.ContainsKey(id) == true
+            || snapshot.TextStats?.ContainsKey(id) == true;
+        var key = instanceKey ?? typeKey;
+        if (!HasEntry(key)) {
+            // Only older snapshots used a shared type key. Missing owner data is not a zero.
+            if (!HasEntry(typeKey)) return string.Empty;
+            var prefix = typeKey + ownerKeySeparator;
+            if (snapshot.Counters?.Keys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal)) == true
+                || snapshot.TextStats?.Keys.Any(k => k.StartsWith(prefix, StringComparison.Ordinal)) == true)
+                return string.Empty;
+            key = typeKey;
+        }
         return FormatTooltip(typeKey, snapshot.Counters?.GetValueOrDefault(key),
             snapshot.TextStats?.GetValueOrDefault(key), true, snapshot.RawDisplay, snapshot.Note);
     }
