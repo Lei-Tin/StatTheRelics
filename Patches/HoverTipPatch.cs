@@ -6,12 +6,12 @@ using System;
 namespace StatTheRelics.Patches;
 
 // This getter runs on the actual relic instance before its tooltip is associated
-// with the canonical model, so Owner reliably distinguishes obtained relics from previews.
+// with the canonical model. Owner throws for immutable preview models.
 [HarmonyPatch(typeof(RelicModel), "get_HoverTip")]
 public class HoverTipPatch {
     static void Postfix(RelicModel __instance, ref HoverTip __result) {
         try {
-            if (__instance?.Owner == null) return;
+            if (__instance is not { IsMutable: true } || __instance.Owner == null) return;
 
             var screen = RunHistoryRelicTooltipPatch.CurrentScreen;
             var extra = screen == null
