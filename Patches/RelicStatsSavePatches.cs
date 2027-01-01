@@ -16,7 +16,9 @@ namespace StatTheRelics.Patches {
     internal static class RelicStatsSavePatches {
         // Menu checks and mods can read many saves before a run actually starts.
         // Only the save passed to InitializeSavedRun should restore its sidecar.
-        sealed record RunSource(string Path, ISaveStore? Store);
+        sealed record RunSource(string? Path, ISaveStore? Store) {
+            internal int? InitializedSession { get; set; }
+        }
         static readonly ConditionalWeakTable<SerializableRun, RunSource> runSources = new();
         static readonly ConditionalWeakTable<RunHistory, Lazy<RelicStatsPersistence.SnapshotEnvelope?>> historySnapshots = new();
 
@@ -90,9 +92,15 @@ namespace StatTheRelics.Patches {
 
         static void AfterInitializeSavedRun(SerializableRun save) {
             try {
-                if (!runSources.TryGetValue(save, out var source)) return;
-                runSources.Remove(save);
-                RelicStatsPersistence.RestoreRunSnapshot(source.Path, source.Store);
+                var source = runSources.GetValue(save, _ => new RunSource(null, null));
+                if (source.InitializedSession == RelicTracker.RunSessionId) return;
+
+                // A run can predate the mod or be supplied by another loader. Clear the old
+                // counters and archive metadata even when there's no usable snapshot to read.
+                RelicTracker.StartNewRunSession("InitializeSavedRun");
+                if (source.Path != null)
+                    RelicStatsPersistence.RestoreRunSnapshot(source.Path, source.Store);
+                source.InitializedSession = RelicTracker.RunSessionId;
             } catch (Exception ex) { ModLog.Exception("Restore run sidecar", ex); }
         }
 
