@@ -1,20 +1,19 @@
-using System;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Models.Relics;
-using StatTheRelics;
 
-namespace StatTheRelics.Patches.Relics {
-    // Capture how much HP loss is prevented by Beating Remnant.
-    [HarmonyPatch(typeof(BeatingRemnant), nameof(BeatingRemnant.ModifyHpLostAfterOsty))]
-    public static class BeatingRemnantPatch {
-        static void Postfix(BeatingRemnant __instance, decimal amount, ref decimal __result) {
-            try {
-                var mitigated = amount - __result; // pre-mitigated input minus post-mitigation output
-                if (mitigated > 0m) {
-                    RelicTracker.AddAmount(__instance, "Damage Mitigated", Convert.ToInt32(mitigated));
-                }
+namespace StatTheRelics.Patches.Relics;
 
-            } catch { }
-        }
+[HarmonyPatch(typeof(BeatingRemnant))]
+public static class BeatingRemnantPatch {
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(BeatingRemnant.ModifyHpLostAfterOsty))]
+    static void Stage(BeatingRemnant __instance, decimal amount, decimal __result, object[] __args, bool __runOriginal) {
+        if (__runOriginal) HpLossTracking.Stage(__instance, amount, __result, __args);
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPatch(nameof(BeatingRemnant.AfterModifyingHpLostAfterOsty))]
+    static void Commit(BeatingRemnant __instance, bool __runOriginal) {
+        if (__runOriginal) HpLossTracking.Commit(__instance, "Damage Mitigated");
     }
 }
