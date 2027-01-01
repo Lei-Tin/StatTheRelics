@@ -24,13 +24,11 @@ namespace StatTheRelics.RelicStats {
         static readonly string currentGameVersion = GetCurrentGameVersion();
         static readonly string currentGameBuild = GetCurrentGameBuild();
 
-        static SnapshotEnvelope? activeRunMetadata; // preserves the provenance of an archived current-run snapshot
-
         public static void SaveSnapshot(string basePath, object? saveStore = null) {
             try {
                 var snapshot = RelicTracker.ExportSnapshot();
                 var textSnapshot = RelicTracker.ExportTextSnapshot();
-                var archived = activeRunMetadata;
+                var archived = RelicTracker.ArchivedRun;
                 var envelope = new SnapshotEnvelope {
                     ModVersion = archived?.ModVersion ?? currentModVersion,
                     GameVersion = archived?.GameVersion ?? currentGameVersion,
@@ -57,13 +55,10 @@ namespace StatTheRelics.RelicStats {
         internal static void RestoreRunSnapshot(string basePath, object? saveStore) {
             if (LoadEnvelope(basePath, "run", saveStore) is not { } env) return;
             RelicTracker.LoadRunSnapshot(env);
-            activeRunMetadata = env.RawDisplay ? env : null;
         }
 
         internal static SnapshotEnvelope? LoadHistorySnapshot(string basePath, ISaveStore? saveStore) =>
             LoadEnvelope(basePath, "history", saveStore);
-
-        internal static void ClearRunMetadata() => activeRunMetadata = null;
 
         static SnapshotEnvelope? LoadEnvelope(string basePath, string label, object? saveStore = null) {
             try {
@@ -88,7 +83,7 @@ namespace StatTheRelics.RelicStats {
 
                 var env = JsonSerializer.Deserialize<SnapshotEnvelope>(json, jsonOptions);
                 if (env == null) return null;
-                if (!IsCompatibleVersion(env)) MarkAsArchivedSnapshot(env);
+                if (!MatchesMod(env) || !MatchesGame(env)) MarkAsArchivedSnapshot(env);
                 return env;
             } catch (Exception ex) {
                 ModLog.Info($"RelicStatsPersistence: failed to load sidecar for {label} - {ex.Message}");
@@ -175,13 +170,40 @@ namespace StatTheRelics.RelicStats {
             env.RawDisplay = true;
         }
 
-        static bool IsCompatibleVersion(SnapshotEnvelope env) {
-            var sameMod = string.Equals(NormalizeVersion(env.ModVersion), currentModVersion, StringComparison.Ordinal);
-            var sameGame = IsKnownVersion(env.GameBuild) && IsKnownVersion(currentGameBuild)
+        static bool MatchesMod(SnapshotEnvelope env) =>
+            string.Equals(NormalizeVersion(env.ModVersion), currentModVersion, StringComparison.Ordinal);
+
+        static bool MatchesGame(SnapshotEnvelope env) =>
+            IsKnownVersion(env.GameBuild) && IsKnownVersion(currentGameBuild)
                 ? string.Equals(env.GameBuild, currentGameBuild, StringComparison.OrdinalIgnoreCase)
                 : IsKnownVersion(env.GameVersion) && IsKnownVersion(currentGameVersion)
                     && string.Equals(NormalizeVersion(env.GameVersion), currentGameVersion, StringComparison.Ordinal);
-            return sameMod && sameGame;
+
+        internal static string FormatVersionNotice(SnapshotEnvelope env) {
+            // Use the same comparison as loading. The game can ship different builds under one version.
+            var lines = new List<string>(3);
+            if (!MatchesMod(env)) {
+                lines.Add(Localization.Format("[gold]Mod[/gold]  {0} → {1}",
+                    DisplayVersion(env.ModVersion), DisplayVersion(currentModVersion)));
+            }
+            if (!MatchesGame(env)) {
+                var saved = DisplayVersion(env.GameVersion);
+                var current = DisplayVersion(currentGameVersion);
+                if (saved != current)
+                    lines.Add(Localization.Format("[gold]Game[/gold]  {0} → {1}", saved, current));
+                else if (IsKnownVersion(currentGameVersion))
+                    lines.Add(Localization.Format("[gold]Game[/gold]  {0} (build differs)", current));
+                else
+                    lines.Add(Localization.Get("[gold]Game version unknown[/gold]"));
+            }
+            if (lines.Count == 0) return string.Empty;
+            lines.Add(Localization.Get("Stats may be off."));
+            return string.Join("\n", lines);
+        }
+
+        static string DisplayVersion(string? version) {
+            var normalized = NormalizeVersion(version);
+            return IsKnownVersion(normalized) ? normalized : Localization.Get("Unknown");
         }
 
         static bool IsKnownVersion(string? value) {

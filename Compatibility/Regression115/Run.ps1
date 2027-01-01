@@ -20,13 +20,13 @@ if ($ModZip) {
     $ModZip = (Resolve-Path -LiteralPath $ModZip).Path
     $root = Join-Path $root (Get-FileHash -LiteralPath $ModZip).Hash.Substring(0,12)
 }
+$version = ([xml](Get-Content -LiteralPath "$SourceRoot\StatTheRelics.csproj" -Raw)).SelectSingleNode('/Project/PropertyGroup/ModVersion').InnerText
 $stage = "$root\StatTheRelics"
 $probe = "$root\probe"
 New-Item -ItemType Directory -Force -Path $stage,$probe | Out-Null
 if ($ModZip) {
     Expand-Archive -LiteralPath $ModZip -DestinationPath $root -Force
     $manifest = Get-Content -LiteralPath "$stage\mod_manifest.json" -Raw | ConvertFrom-Json
-    $version = ([xml](Get-Content -LiteralPath "$SourceRoot\StatTheRelics.csproj" -Raw)).SelectSingleNode('/Project/PropertyGroup/ModVersion').InnerText
     if ($manifest.id -ne 'StatTheRelics' -or $manifest.version -cne $version) {
         throw "Expected StatTheRelics $version, received $($manifest.id) $($manifest.version)"
     }
@@ -122,9 +122,19 @@ try {
             'CHECK combined remFirst=True hp=41 rod=1 remnant=7',
             'CHECK doubled HappyFlower actual=2 tracked=2','CHECK doubled FakeHappyFlower actual=2 tracked=2'
         $header = '[purple][StatTheRelics][/purple] | '
-        $notice = ' | Version mismatch. Stats may be off.'
+        $modRow = "[gold]Mod[/gold]  1.0.9 → $version"
+        $gameRow = '[gold]Game[/gold]  v0.113.1 → v0.115.0'
+        $warning = ' | Stats may be off.'
+        $notice = " |  | $modRow | $gameRow$warning"
         $pear = "${header}Max HP Gained: 10"
-        $expect += "CHECK archive pear $pear$notice", "CHECK archive game only $pear$notice",
+        $expect += "CHECK archive pear $pear$notice",
+            "CHECK archive parsed [StatTheRelics] | Max HP Gained: 10 |  | Mod  1.0.9 → $version | Game  v0.113.1 → v0.115.0$warning",
+            "CHECK archive game only $pear |  | $gameRow$warning",
+            "CHECK archive mod only $pear |  | $modRow$warning",
+            "CHECK archive build only $pear |  | [gold]Game[/gold]  v0.115.0 (build differs)$warning",
+            "CHECK archive match $pear", "CHECK archive legacy match $pear",
+            "CHECK archive missing $pear |  | [gold]Mod[/gold]  Unknown → $version | [gold]Game[/gold]  Unknown → v0.115.0$warning",
+            'CHECK archive resaved 1.0.9 v0.113.1 older',
             "CHECK archive old fiddle ${header}Extra Draws: 8$notice",
             "CHECK archive text ${header}Relic Offered: | Pear$notice",
             "CHECK archive flash only ${header}Flashes: 4$notice",
@@ -132,7 +142,8 @@ try {
             "CHECK archive count only ${header}Cards Removed: 2$notice",
             "CHECK archive list ${header}Cards Removed: | Strike, Defend$notice",
             "CHECK archive layout ${header}0 Cost: 1 | 1 Cost: 1 | 2 Cost: 1 | 3 Cost: 1 | Average Cost: 1.50$notice",
-            "CHECK archive pear zhs ${header}获得的最大生命值: 10 | 版本不同，数据可能不准。",
+            "CHECK archive pear zhs ${header}获得的最大生命值: 10 |  | [gold]模组[/gold]  1.0.9 → $version | [gold]游戏[/gold]  v0.113.1 → v0.115.0 | 数据可能不准。",
+            "CHECK archive mod only zhs ${header}获得的最大生命值: 10 |  | [gold]模组[/gold]  1.0.9 → $version | 数据可能不准。",
             "CHECK current pear $pear", "CHECK resumed pear $pear$notice",
             'CHECK pear export flash=False', 'CHECK resumed missing hidden=True', 'CHECK original flash preserved=True'
         if ($lines -match 'HoverTipPatch failed|using Flash fallback|initialization failed') {throw 'Unexpected fallback or patch failure'}

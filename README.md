@@ -90,7 +90,7 @@ If no counters appear:
 1. Confirm **Stat The Relics** is listed in the main menu's settings -> **Modding** screen, then restart the game.
 2. Confirm Steam finished downloading the Workshop item and that no second manual copy is installed.
 3. Test during an active run by hovering an owned relic; the Relic Collection screen intentionally shows no run counters.
-4. A version warning below the stats means the mod or game build differs from the one that recorded them. A relic may have worked differently in that run.
+4. The gold labels below older stats show which versions changed. Each arrow points from the saved version to the current one. A build warning can appear when the game changes without a new version number.
 5. Update both the game and the Mod. A newly released game or beta update may require a matching Mod update.
 
 ## Translation

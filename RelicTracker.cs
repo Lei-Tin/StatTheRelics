@@ -21,8 +21,9 @@ public static class RelicTracker {
     static volatile bool runActive;
     static int runSessionId;
     internal static int RunSessionId => Volatile.Read(ref runSessionId);
-    static string bannerNote = string.Empty;
-    static volatile bool rawDisplayMode;
+    // Use the same source versions for the resumed tooltip and the next save.
+    static volatile RelicStatsPersistence.SnapshotEnvelope? archivedRun;
+    internal static RelicStatsPersistence.SnapshotEnvelope? ArchivedRun => archivedRun;
     static bool statsUnavailable;
     static readonly IReadOnlyDictionary<string, int> emptyCounters = new Dictionary<string, int>();
     static readonly IReadOnlyDictionary<string, string> emptyTextStats = new Dictionary<string, string>();
@@ -149,18 +150,14 @@ public static class RelicTracker {
         dataByType = new ConcurrentDictionary<string, RelicData>();
         Interlocked.Increment(ref runSessionId);
         runActive = true;
-        bannerNote = string.Empty;
-        rawDisplayMode = false;
+        archivedRun = null;
         statsUnavailable = false;
-        RelicStatsPersistence.ClearRunMetadata();
     }
 
     public static void MarkOutOfRun(string reason = "inactive") {
         runActive = false;
-        bannerNote = string.Empty;
-        rawDisplayMode = false;
+        archivedRun = null;
         statsUnavailable = false;
-        RelicStatsPersistence.ClearRunMetadata();
     }
 
     public static bool IsRunActive => runActive;
@@ -171,12 +168,12 @@ public static class RelicTracker {
             var typeKey = GetTypeKey(relic);
             if (typeKey == null) return string.Empty;
 
-            if (rawDisplayMode) {
+            if (archivedRun is { } archive) {
                 if (!TryGetDataForRelic(dataByType, relic, typeKey, out var saved) || saved == null) return string.Empty;
-                return FormatTooltip(typeKey, saved.Counters, saved.TextStats, false, true, bannerNote);
+                return FormatTooltip(typeKey, saved.Counters, saved.TextStats, false, archive);
             }
             var data = GetOrCreate(relic);
-            return FormatTooltip(typeKey, data?.Counters, data?.TextStats, false, false, bannerNote);
+            return FormatTooltip(typeKey, data?.Counters, data?.TextStats, false, null);
         } catch { return string.Empty; }
     }
 
@@ -199,7 +196,7 @@ public static class RelicTracker {
             key = typeKey;
         }
         return FormatTooltip(typeKey, snapshot.Counters?.GetValueOrDefault(key),
-            snapshot.TextStats?.GetValueOrDefault(key), true, snapshot.RawDisplay, snapshot.Note);
+            snapshot.TextStats?.GetValueOrDefault(key), true, snapshot);
     }
 
     static string FormatTooltip(
@@ -207,19 +204,19 @@ public static class RelicTracker {
         IReadOnlyDictionary<string, int>? counters,
         IReadOnlyDictionary<string, string>? storedTextStats,
         bool historyMode,
-        bool rawDisplay,
-        string note
+        RelicStatsPersistence.SnapshotEnvelope? snapshot
     ) {
         counters ??= emptyCounters;
         storedTextStats ??= emptyTextStats;
         var def = RelicStatsRegistry.GetDefinition(typeKey);
         var changed = RelicStatsRegistry.IsImplementationChanged(typeKey);
-        if (rawDisplay) {
+        if (snapshot?.RawDisplay == true) {
             var saved = FormatSavedStats(changed ? null : def, counters, storedTextStats, historyMode);
-            return FormatWithHeader(saved + "\n" + Localization.Get("Version mismatch. Stats may be off."));
+            var notice = RelicStatsPersistence.FormatVersionNotice(snapshot);
+            return FormatWithHeader(notice.Length == 0 ? saved : saved + "\n\n" + notice);
         }
 
-        var historyNote = historyMode ? note : string.Empty;
+        var historyNote = snapshot?.Note ?? string.Empty;
         if (changed) {
             var fallbackBody = FormatImplementationChanged(counters, historyMode, historyNote);
             return FormatWithHeader(Localization.TranslateTooltip(fallbackBody));
@@ -350,9 +347,8 @@ public static class RelicTracker {
 
         dataByType = data;
         Interlocked.Increment(ref runSessionId);
-        bannerNote = snapshot.RawDisplay ? snapshot.Note : string.Empty;
+        archivedRun = snapshot.RawDisplay ? snapshot : null;
         statsUnavailable = snapshot.StatsUnavailable;
-        rawDisplayMode = snapshot.RawDisplay;
         runActive = true;
     }
 

@@ -91,12 +91,14 @@ public partial class Probe : Node
         var history = AccessTools.Method(typeof(RelicTracker), "FormatHistoryTooltipAppend");
         var store = DispatchProxy.Create<ISaveStore, Store>();
         var files = (Store)(object)store;
-        string Hover(RelicModel relic, Dictionary<string, int> counts, Dictionary<string, string>? text = null, string modVersion = "1.0.9")
+        string Hover(RelicModel relic, Dictionary<string, int> counts, Dictionary<string, string>? text = null,
+            string modVersion = "1.0.9", string gameVersion = "v0.113.1", string gameBuild = "older", bool raw = false)
         {
             // Synthetic 1.0.9 record, including the redundant Flashes field from older exports.
             var key = relic.GetType().FullName + "|player:" + relic.Owner.NetId;
             files.Json = System.Text.Json.JsonSerializer.Serialize(new {
-                ModVersion = modVersion, GameVersion = "v0.113.1", GameBuild = "older",
+                ModVersion = modVersion, GameVersion = gameVersion, GameBuild = gameBuild,
+                RawDisplay = raw, Note = raw ? "Legacy archived description" : "",
                 Counters = new Dictionary<string, Dictionary<string, int>> { [key] = counts },
                 TextStats = new Dictionary<string, Dictionary<string, string>> { [key] = text ?? new() }
             });
@@ -105,7 +107,17 @@ public partial class Probe : Node
         }
         string Lines(string tip) => tip.Replace("\r", "").Replace("\n", " | ");
         var pearStats = new Dictionary<string, int> { ["Max HP Gained"] = 10, ["Flashes"] = 0 };
-        GD.Print("CHECK archive pear " + Lines(Hover(pear, pearStats)));
+        var tip = Hover(pear, pearStats);
+        GD.Print("CHECK archive pear " + Lines(tip));
+        var label = new RichTextLabel { BbcodeEnabled = true };
+        try
+        {
+            label.InstallEffect(new MegaCrit.Sts2.Core.RichTextTags.RichTextPurple());
+            label.InstallEffect(new MegaCrit.Sts2.Core.RichTextTags.RichTextGold());
+            label.Text = tip;
+            GD.Print("CHECK archive parsed " + Lines(label.GetParsedText()));
+        }
+        finally { label.Free(); }
         GD.Print("CHECK archive old fiddle " + Lines(Hover(fiddle, new() { ["Extra Draws"] = 8, ["Flashes"] = 3 })));
         GD.Print("CHECK archive text " + Lines(Hover(capsule, new() { ["Flashes"] = 2 }, new() { ["Relic Offered"] = "Pear" })));
         GD.Print("CHECK archive flash only " + Lines(Hover(pear, new() { ["Flashes"] = 4 })));
@@ -114,13 +126,24 @@ public partial class Probe : Node
         GD.Print("CHECK archive list " + Lines(Hover(scissors, new() { ["Cards Removed"] = 2 }, new() { ["Cards Removed"] = "Strike, Defend" })));
         var currentMod = (string)AccessTools.Field(persistence, "currentModVersion").GetValue(null)!;
         GD.Print("CHECK archive game only " + Lines(Hover(pear, pearStats, modVersion: currentMod)));
+        var currentGame = (string)AccessTools.Field(persistence, "currentGameVersion").GetValue(null)!;
+        var build = typeof(RelicModel).Assembly.ManifestModule.ModuleVersionId.ToString("D");
+        GD.Print("CHECK archive mod only " + Lines(Hover(pear, pearStats, gameVersion: currentGame, gameBuild: build)));
+        GD.Print("CHECK archive build only " + Lines(Hover(pear, pearStats, modVersion: currentMod, gameVersion: currentGame)));
+        GD.Print("CHECK archive match " + Lines(Hover(pear, pearStats, modVersion: currentMod, gameVersion: currentGame, gameBuild: build)));
+        GD.Print("CHECK archive legacy match " + Lines(Hover(pear, pearStats, modVersion: currentMod + "+old", gameVersion: currentGame, gameBuild: "", raw: true)));
+        GD.Print("CHECK archive missing " + Lines(Hover(pear, pearStats, modVersion: "", gameVersion: "", gameBuild: "")));
         var costs = new Dictionary<string, int> { ["0 Cost"] = 1, ["1 Cost"] = 1, ["2 Cost"] = 1, ["3 Cost"] = 1, ["Flashes"] = 4 };
         var custom = Lines(Hover(eye, costs));
         GD.Print("CHECK archive layout " + custom.Replace($"{1.5m:F2}", "1.50"));
         var language = AccessTools.Method(asm.GetType("Localization"), "GetCurrentLanguageCode");
         var chinese = AccessTools.Method(typeof(Probe), nameof(Chinese));
         harmony.Patch(language, prefix: new HarmonyMethod(chinese));
-        try { GD.Print("CHECK archive pear zhs " + Lines(Hover(pear, pearStats))); }
+        try
+        {
+            GD.Print("CHECK archive mod only zhs " + Lines(Hover(pear, pearStats, gameVersion: currentGame, gameBuild: "")));
+            GD.Print("CHECK archive pear zhs " + Lines(Hover(pear, pearStats, raw: true)));
+        }
         finally { harmony.Unpatch(language, chinese); }
 
         RelicTracker.StartNewRunSession("archive export");
@@ -131,6 +154,10 @@ public partial class Probe : Node
         GD.Print("CHECK resumed pear " + Lines(RelicTracker.FormatTooltipAppend(pear)));
         GD.Print("CHECK resumed missing hidden=" + string.IsNullOrEmpty(RelicTracker.FormatTooltipAppend(fiddle)));
         GD.Print("CHECK original flash preserved=" + RelicTracker.ExportSnapshot().Values.Single().ContainsKey("Flashes"));
+        AccessTools.Method(persistence, "SaveSnapshot").Invoke(null, new object[] { "resaved.run", store });
+        using var saved = System.Text.Json.JsonDocument.Parse(files.Json!);
+        var root = saved.RootElement;
+        GD.Print($"CHECK archive resaved {root.GetProperty("ModVersion").GetString()} {root.GetProperty("GameVersion").GetString()} {root.GetProperty("GameBuild").GetString()}");
     }
 
     static void Test()
@@ -142,6 +169,10 @@ public partial class Probe : Node
         var harmony = new Harmony("isolated.probe");
         var damage = typeof(CreatureCmd).GetMethods().Single(m => m.Name == "Damage" && m.GetParameters()[1].ParameterType == typeof(IEnumerable<DamageTargetData>));
         harmony.Patch(damage, prefix: new HarmonyMethod(typeof(Probe), nameof(Skip)) { priority = Priority.First });
+        // The headless probe bypasses ModManager.Initialize, which normally sets this from release_info.json.
+        using var release = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(dir, "..", "release_info.json")));
+        var gameVersion = MegaCrit.Sts2.Core.Debug.SemanticVersion.FromString(release.RootElement.GetProperty("version").GetString()!);
+        AccessTools.Field(typeof(MegaCrit.Sts2.Core.Modding.ModManager), "_gameVersion").SetValue(null, gameVersion);
         ModEntry.Initialize();
         try
         {
