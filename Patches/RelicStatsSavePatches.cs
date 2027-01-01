@@ -14,6 +14,10 @@ using StatTheRelics.RelicStats;
 namespace StatTheRelics.Patches {
     // Targeted save/load hooks to persist relic stats alongside run saves and run history files.
     internal static class RelicStatsSavePatches {
+        // Menu checks and mods can read many saves before a run actually starts.
+        // Only the save passed to InitializeSavedRun should restore its sidecar.
+        sealed record RunSource(string Path, ISaveStore? Store);
+        static readonly ConditionalWeakTable<SerializableRun, RunSource> runSources = new();
         static readonly ConditionalWeakTable<RunHistory, Lazy<RelicStatsPersistence.SnapshotEnvelope?>> historySnapshots = new();
 
         public static void Apply(Harmony harmony) {
@@ -75,19 +79,21 @@ namespace StatTheRelics.Patches {
             } catch { }
         }
 
-        static void AfterLoadRunSave(RunSaveManager __instance) {
+        static void AfterLoadRunSave(RunSaveManager __instance, ReadSaveResult<SerializableRun> __result) {
             try {
+                if (__result is not { Success: true, SaveData: { } save }) return;
                 var path = GetProperty<string>(__instance, "CurrentRunSavePath");
                 if (string.IsNullOrEmpty(path)) return;
-
-                RelicStatsPersistence.StageRunSnapshot(path, GetField<object>(__instance, "_saveStore"));
-            } catch { }
+                runSources.AddOrUpdate(save, new RunSource(path, GetField<ISaveStore>(__instance, "_saveStore")));
+            } catch (Exception ex) { ModLog.Exception("Remember run sidecar", ex); }
         }
 
-        static void AfterInitializeSavedRun(RunManager __instance) {
+        static void AfterInitializeSavedRun(SerializableRun save) {
             try {
-                RelicStatsPersistence.ApplyStagedRunSnapshot();
-            } catch { }
+                if (!runSources.TryGetValue(save, out var source)) return;
+                runSources.Remove(save);
+                RelicStatsPersistence.RestoreRunSnapshot(source.Path, source.Store);
+            } catch (Exception ex) { ModLog.Exception("Restore run sidecar", ex); }
         }
 
         static void AfterSaveHistoryInternal(RunHistorySaveManager __instance, string path, string content) {

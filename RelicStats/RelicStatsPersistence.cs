@@ -24,7 +24,6 @@ namespace StatTheRelics.RelicStats {
         static readonly string currentGameVersion = GetCurrentGameVersion();
         static readonly string currentGameBuild = GetCurrentGameBuild();
 
-        static SnapshotEnvelope? pendingRunSnapshot; // staged after load, applied when run initializes
         static SnapshotEnvelope? activeRunMetadata; // preserves the provenance of an archived current-run snapshot
 
         public static void SaveSnapshot(string basePath, object? saveStore = null) {
@@ -55,13 +54,8 @@ namespace StatTheRelics.RelicStats {
             }
         }
 
-        public static void StageRunSnapshot(string basePath, object? saveStore = null) {
-            pendingRunSnapshot = LoadEnvelope(basePath, "run", saveStore);
-        }
-
-        public static void ApplyStagedRunSnapshot() {
-            if (pendingRunSnapshot is not { } env) return;
-            pendingRunSnapshot = null;
+        internal static void RestoreRunSnapshot(string basePath, object? saveStore) {
+            if (LoadEnvelope(basePath, "run", saveStore) is not { } env) return;
             RelicTracker.LoadRunSnapshot(env);
             activeRunMetadata = env.RawDisplay ? env : null;
         }
